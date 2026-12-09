@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>pH Catcher</title>
+  <meta name="claude:search" content="เกมอาร์เคดแนวรับของที่ตกลงมา ผู้เล่นขยับบีกเกอร์เพื่อเก็บกรดหรือเบสตามเป้าหมายของด่าน โดยดูค่า pH ของสารที่ตกลงมา มีคะแนนและหัวใจ 3 ดวง คล้ายเกมเก็บของตกแบบ catcher เล่นได้ด้วยเมาส์ คีย์บอร์ด หรือสัมผัสบนมือถือ" />
+  <style>
+    :root { color-scheme: dark; box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+    html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+    body { margin: 0; background: #0f172a; color: #f8fafc; font-family: sans-serif; text-align: center; }
+    canvas { background: #1e293b; display: block; margin: 16px auto; border-radius: 12px; border: 2px solid #334155; max-width: calc(100% - 24px); height: auto; touch-action: none; }
+    .hud { font-size: 18px; margin-top: 12px; padding: 0 12px; }
+    #resetBtn { font-size: 18px; padding: 10px 28px; margin-bottom: 16px; border: 0; border-radius: 10px; background: #3b82f6; color: #fff; cursor: pointer; }
+    #resetBtn:active { background: #2563eb; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    เป้าหมายด่าน: <strong id="goalText">-</strong> |
+    คะแนน: <strong id="scoreText">0</strong> |
+    หัวใจ: <strong id="livesText">3</strong>
+  </div>
+  <canvas id="game" width="480" height="560"></canvas>
+  <button id="resetBtn" type="button">เริ่มใหม่</button>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const substances = [
+      { name: "มะนาว", ph: 2.5, type: "ACID", color: "#ef4444" },
+      { name: "น้ำส้มสายชู", ph: 3.0, type: "ACID", color: "#f97316" },
+      { name: "น้ำบริสุทธิ์", ph: 7.0, type: "NEUTRAL", color: "#22c55e" },
+      { name: "น้ำสบู่", ph: 9.0, type: "BASE", color: "#3b82f6" },
+      { name: "เบสเข้มข้น", ph: 13.0, type: "BASE", color: "#a855f7" }
+    ];
+
+    let score = 0, lives = 3, gameOver = false;
+    let goal = "ACID";
+    let beaker = { x: 200, y: 490, w: 80, h: 45, color: "#94a3b8" };
+    let drops = [];
+    let keys = {};
+
+    function updateHud() {
+      document.getElementById("goalText").textContent =
+        goal === "ACID" ? "เก็บกรด (pH < 7)" : "เก็บเบส (pH > 7)";
+      document.getElementById("scoreText").textContent = score;
+      document.getElementById("livesText").textContent = "♥".repeat(Math.max(0, lives));
+    }
+
+    function spawnDrop() {
+      const item = substances[Math.floor(Math.random() * substances.length)];
+      drops.push({
+        ...item,
+        x: 30 + Math.random() * (canvas.width - 60),
+        y: -20,
+        r: 14,
+        speed: 2.6 + Math.min(3, score / 80)
+      });
+    }
+
+    window.addEventListener("keydown", e => keys[e.key] = true);
+    window.addEventListener("keyup", e => keys[e.key] = false);
+
+    function moveTo(clientX) {
+      const rect = canvas.getBoundingClientRect();
+      const scale = canvas.width / rect.width;
+      const x = (clientX - rect.left) * scale - beaker.w / 2;
+      beaker.x = Math.max(0, Math.min(canvas.width - beaker.w, x));
+    }
+    canvas.addEventListener("pointermove", e => moveTo(e.clientX));
+    canvas.addEventListener("pointerdown", e => moveTo(e.clientX));
+
+    setInterval(() => {
+      if (!gameOver) spawnDrop();
+    }, 950);
+
+    function loop() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (!gameOver) {
+        if (keys["ArrowLeft"]) beaker.x -= 6;
+        if (keys["ArrowRight"]) beaker.x += 6;
+        beaker.x = Math.max(0, Math.min(canvas.width - beaker.w, beaker.x));
+
+        // สลับโจทย์ทุกๆ 60 คะแนน
+        goal = Math.floor(score / 60) % 2 === 0 ? "ACID" : "BASE";
+        updateHud();
+
+        for (let i = drops.length - 1; i >= 0; i--) {
+          const d = drops[i];
+          d.y += d.speed;
+
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+          ctx.fillStyle = d.color;
+          ctx.fill();
+
+          ctx.fillStyle = "#fff";
+          ctx.font = "11px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(`pH ${d.ph}`, d.x, d.y - 18);
+
+          const hitX = d.x > beaker.x && d.x < beaker.x + beaker.w;
+          const hitY = d.y + d.r > beaker.y && d.y - d.r < beaker.y + beaker.h;
+
+          if (hitX && hitY) {
+            beaker.color = d.color;
+            if (d.type === goal) {
+              score += 10;
+            } else {
+              lives -= 1;
+              if (lives <= 0) gameOver = true;
+            }
+            drops.splice(i, 1);
+          } else if (d.y > canvas.height + 20) {
+            drops.splice(i, 1);
+          }
+        }
+      }
+
+      // วาดบีกเกอร์
+      ctx.fillStyle = beaker.color;
+      ctx.fillRect(beaker.x, beaker.y, beaker.w, beaker.h);
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(beaker.x, beaker.y, beaker.w, beaker.h);
+
+      if (gameOver) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.8)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "28px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("จบเกม!", canvas.width / 2, 250);
+        ctx.font = "18px sans-serif";
+        ctx.fillText(`คะแนนรวม: ${score}`, canvas.width / 2, 290);
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    function resetGame() {
+      score = 0;
+      lives = 3;
+      gameOver = false;
+      goal = "ACID";
+      drops = [];
+      beaker.x = 200;
+      beaker.color = "#94a3b8";
+      updateHud();
+    }
+    document.getElementById("resetBtn").addEventListener("click", resetGame);
+    window.addEventListener("keydown", e => { if (e.key === "r" || e.key === "R") resetGame(); });
+
+    updateHud();
+    loop();
+  </script>
+</body>
+</html>
